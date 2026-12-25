@@ -76,7 +76,15 @@ Chaque fonctionnalité est une user story ; ses critères d'acceptation servent 
 
 **US-03** · En tant qu'administrateur, je veux ajouter une histoire au catalogue.
 - L'administrateur importe le PDF de l'histoire et ses ressources (images, sons), et saisit le **nombre maximum de joueurs** (2 à 4).
-- L'import échoue avec un message explicite si le PDF ne respecte pas la convention (voir section 8).
+- L'import échoue avec un message explicite si le PDF ne respecte pas la convention (voir section 8 et US-03b).
+
+**US-03b** · En tant qu'administrateur, je veux que l'import analyse le PDF selon la convention et refuse un PDF non conforme ; en tant que joueur, je veux lire le texte de l'histoire dans la room.
+- À l'import, le PDF est analysé selon la [convention PDF](convention-pdf.md) : répliques (un ou plusieurs personnages), transitions, images.
+- Un PDF non conforme est refusé avant tout enregistrement, avec la liste complète des erreurs (page, texte en cause, règle non respectée).
+- Les noms de personnages du PDF doivent correspondre aux personnages déclarés à l'import.
+- Le contenu analysé est enregistré avec l'histoire ; les images extraites sont stockées avec le PDF.
+- Les participants d'une room récupèrent le texte de l'histoire, sans couleur : celle-ci est dérivée de l'attribution à l'affichage (US-08).
+- Prérequis d'US-09 et d'US-10 : l'indicateur de lecteur et les images ont besoin du contenu analysé.
 
 ### 5.2 Rooms (lot 1)
 

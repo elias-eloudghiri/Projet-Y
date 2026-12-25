@@ -2,16 +2,18 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { roomsApi, type Room } from '@/api/rooms'
+import type { StoryBlock } from '@/api/stories'
 import { ApiError } from '@/api/http'
 import { useRoomState } from '@/composables/useRoomState'
 import AssignmentPanel from '@/components/AssignmentPanel.vue'
 import PlayerName from '@/components/PlayerName.vue'
+import ReadingScript from '@/components/ReadingScript.vue'
 
 /**
- * Temporary reading page, reached by every player when the creator starts the reading. The
- * reading screen itself comes with US-08; until then it lists the cast, each name in the colour of
- * its player. The attribution panel opens over the page: the creator changes the attribution
- * without leaving the reading (US-07).
+ * Reading page, reached by every player when the creator starts the reading: the cast, then the
+ * text of the story, each character's name in the colour of its player (US-08). The attribution
+ * panel opens over the page: the creator changes the attribution without leaving the reading
+ * (US-07), and every name is recoloured at once.
  */
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +24,8 @@ const { meId, state, isCreator, moveError } = live
 const room = ref<Room | null>(null)
 const error = ref<string | null>(null)
 const panelOpen = ref(false)
+/** Content of the story: stays empty until the back parses the PDFs (docs/convention-pdf.md). */
+const blocks = ref<StoryBlock[]>([])
 let stopFollowing: (() => void) | null = null
 
 onMounted(async () => {
@@ -67,13 +71,9 @@ onUnmounted(() => stopFollowing?.())
           {{ isCreator ? 'Modifier les personnages' : 'Voir les personnages' }}
         </button>
       </div>
-      <p class="lead">
-        La lecture a commencé. L'écran de lecture arrive bientôt : en attendant, voici qui lit quel
-        personnage.
-      </p>
       <ul class="cast" aria-label="Distribution">
         <li v-for="character in state.characters" :key="character.id" data-test="cast">
-          <!-- Colour read from the attribution at display time, as the reading screen will. -->
+          <!-- Colour read from the attribution at display time, never stored. -->
           <span class="name" :style="{ color: live.characterColor(character.id) }">
             {{ character.name }}
           </span>
@@ -83,6 +83,7 @@ onUnmounted(() => stopFollowing?.())
           />
         </li>
       </ul>
+      <ReadingScript class="reading" :blocks="blocks" :state="state" />
       <AssignmentPanel
         :open="panelOpen"
         :state="state"
@@ -143,6 +144,12 @@ onUnmounted(() => stopFollowing?.())
   flex-wrap: wrap;
   align-items: center;
   gap: 0.3rem 0.75rem;
+}
+
+.reading {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-border);
 }
 
 .cast .name {

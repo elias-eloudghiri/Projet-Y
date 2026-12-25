@@ -40,6 +40,29 @@ export interface NewStory {
   characters: string[]
 }
 
+/**
+ * A line of a story's content (docs/convention-pdf.md). The colour of the names is never stored
+ * here: it is read from the current attribution at display time.
+ */
+export interface StoryLine {
+  type: 'line'
+  /** One character, or several for « Alice et Yann » or a chorus. */
+  characterIds: string[]
+  /** Shown instead of the names, in the normal text colour: « ??? » (hidden identity), « Tout le monde »… */
+  label?: string
+  /** One entry per paragraph. */
+  paragraphs: string[]
+}
+
+/** A scene transition (« Plus tard », « Ailleurs »…): shown to everyone, read by no one. */
+export interface StoryTransition {
+  type: 'transition'
+  text: string
+}
+
+/** A block of a story's content, in reading order. */
+export type StoryBlock = StoryLine | StoryTransition
+
 export interface UploadLimits {
   pdfMaxSize: number
 }
