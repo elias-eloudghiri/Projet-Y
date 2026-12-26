@@ -24,14 +24,19 @@ const { meId, state, isCreator, moveError } = live
 const room = ref<Room | null>(null)
 const error = ref<string | null>(null)
 const panelOpen = ref(false)
-/** Content of the story: stays empty until the back parses the PDFs (docs/convention-pdf.md). */
+/** Content of the story, analysed from its PDF at import (docs/convention-pdf.md). */
 const blocks = ref<StoryBlock[]>([])
 let stopFollowing: (() => void) | null = null
 
 onMounted(async () => {
   try {
-    room.value = await roomsApi.get(code)
-    await live.load()
+    const [loadedRoom, content] = await Promise.all([
+      roomsApi.get(code),
+      roomsApi.content(code),
+      live.load(),
+    ])
+    room.value = loadedRoom
+    blocks.value = content.blocks
   } catch (e) {
     error.value =
       e instanceof ApiError ? e.message : 'Impossible de charger la room. Réessaie plus tard.'

@@ -1,6 +1,7 @@
 package com.example.back.story;
 
 import com.example.back.config.StoryProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -26,6 +27,11 @@ public class AdminStoryController {
     private final StoryService storyService;
     private final StoryProperties properties;
 
+    /**
+     * @param warnings problems of the PDF that did not prevent the import: only in the response to
+     *     the import
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record StoryResponse(
             UUID id,
             String title,
@@ -33,8 +39,13 @@ public class AdminStoryController {
             int maxPlayers,
             List<String> characters,
             long pdfSize,
-            Instant createdAt) {
+            Instant createdAt,
+            List<ImportIssue> warnings) {
         static StoryResponse of(Story story) {
+            return of(story, null);
+        }
+
+        static StoryResponse of(Story story, List<ImportIssue> warnings) {
             return new StoryResponse(
                     story.getId(),
                     story.getTitle(),
@@ -42,11 +53,19 @@ public class AdminStoryController {
                     story.getMaxPlayers(),
                     story.getCharacters().stream().map(StoryCharacter::getName).toList(),
                     story.getPdfSize(),
-                    story.getCreatedAt());
+                    story.getCreatedAt(),
+                    warnings);
         }
     }
 
     public record UploadLimitsResponse(long pdfMaxSize) {}
+
+    /**
+     * @param characters characters found in the PDF, narrator left out (he is always added)
+     * @param errors problems that would make the import fail with these characters
+     */
+    public record AnalysisResponse(
+            List<String> characters, List<ImportIssue> errors, List<ImportIssue> warnings) {}
 
     /**
      * Multipart request: a "story" JSON part ({@link StoryService.NewStory}) and a "pdf" file part.
@@ -58,7 +77,20 @@ public class AdminStoryController {
             @RequestPart("story") StoryService.NewStory story,
             @RequestPart(name = "pdf", required = false) MultipartFile pdf,
             @AuthenticationPrincipal Jwt jwt) {
-        return StoryResponse.of(storyService.create(story, pdf, UUID.fromString(jwt.getSubject())));
+        StoryService.CreatedStory created =
+                storyService.create(story, pdf, UUID.fromString(jwt.getSubject()));
+        return StoryResponse.of(created.story(), created.warnings());
+    }
+
+    /**
+     * Analyses a PDF before the import, without storing anything: the characters it names, to
+     * pre-fill the form, and the problems found.
+     */
+    @PostMapping(path = "/analyze", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public AnalysisResponse analyze(
+            @RequestPart(name = "pdf", required = false) MultipartFile pdf) {
+        StoryService.CharacterAnalysis analysis = storyService.analyze(pdf);
+        return new AnalysisResponse(analysis.characters(), analysis.errors(), analysis.warnings());
     }
 
     @GetMapping

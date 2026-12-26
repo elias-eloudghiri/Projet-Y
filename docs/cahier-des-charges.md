@@ -76,12 +76,15 @@ Chaque fonctionnalité est une user story ; ses critères d'acceptation servent 
 
 **US-03** · En tant qu'administrateur, je veux ajouter une histoire au catalogue.
 - L'administrateur importe le PDF de l'histoire et ses ressources (images, sons), et saisit le **nombre maximum de joueurs** (2 à 4).
-- L'import échoue avec un message explicite si le PDF ne respecte pas la convention (voir section 8 et US-03b).
+- L'import échoue avec un message explicite si le PDF ne peut pas être interprété (voir section 8). Livré sans ce critère, reporté dans US-03b.
 
-**US-03b** · En tant qu'administrateur, je veux que l'import analyse le PDF selon la convention et refuse un PDF non conforme ; en tant que joueur, je veux lire le texte de l'histoire dans la room.
-- À l'import, le PDF est analysé selon la [convention PDF](convention-pdf.md) : répliques (un ou plusieurs personnages), transitions, images.
-- Un PDF non conforme est refusé avant tout enregistrement, avec la liste complète des erreurs (page, texte en cause, règle non respectée).
-- Les noms de personnages du PDF doivent correspondre aux personnages déclarés à l'import.
+**US-03b** · En tant qu'administrateur, je veux que l'import analyse le PDF selon la convention et refuse un PDF impossible à interpréter ; en tant que joueur, je veux lire le texte de l'histoire dans la room.
+- Le PDF est importé tel quel, jamais modifié : l'analyse suit la [convention PDF](convention-pdf.md) et tolère les écarts de mise en page qu'elle liste.
+- À l'import, le PDF est analysé : répliques (un ou plusieurs personnages), transitions, images.
+- RED MOON s'importe sans retouche.
+- Un PDF impossible à interpréter (nom de personnage inconnu, PDF sans texte…) est refusé avant tout enregistrement, avec la liste complète des erreurs (page, texte en cause, règle non respectée).
+- Dès que le PDF est choisi, le formulaire d'import pré-remplit la liste des personnages avec les noms trouvés dans le PDF et affiche les erreurs et avertissements de l'analyse ; l'administrateur corrige la liste avant de valider.
+- Les noms de personnages du PDF doivent correspondre, après normalisation, aux personnages déclarés à l'import.
 - Le contenu analysé est enregistré avec l'histoire ; les images extraites sont stockées avec le PDF.
 - Les participants d'une room récupèrent le texte de l'histoire, sans couleur : celle-ci est dérivée de l'attribution à l'affichage (US-08).
 - Prérequis d'US-09 et d'US-10 : l'indicateur de lecteur et les images ont besoin du contenu analysé.
@@ -107,6 +110,8 @@ Chaque fonctionnalité est une user story ; ses critères d'acceptation servent 
 - La couleur du nom du personnage change immédiatement dans le texte, chez tous les joueurs.
 
 ### 5.4 Lecture (lot 1)
+
+Les US de cette section affichent le contenu analysé à l'import : elles nécessitent US-03b.
 
 **US-08** · En tant que joueur, je veux voir le nom de chaque personnage dans la couleur de son joueur.
 - Seul le nom est coloré ; la réplique garde la couleur de texte normale.
@@ -170,7 +175,7 @@ Chaque fonctionnalité est une user story ; ses critères d'acceptation servent 
 Le format des histoires est le principal risque technique : l'application doit savoir qui parle et où commence chaque réplique pour colorer les noms, indiquer le lecteur et déclencher les sons.
 
 - **Choix retenu** : PDF avec convention stricte, analysé par l'application. Une faute de mise en page peut casser la lecture : la convention doit être documentée et l'import doit signaler précisément les erreurs.
-- **Convention PDF** : proposition dans [convention-pdf.md](convention-pdf.md), à valider avec le client (styles Personnage / Réplique / Indication, noms réservés, images, erreurs d'import)
+- **Convention PDF** : [convention-pdf.md](convention-pdf.md), validée par le client. Le PDF est importé tel quel, jamais modifié : l'analyse tolère les écarts de mise en page connus et ne refuse que ce qu'elle ne peut pas interpréter
 - **Syntaxe des commandes audio** : [à définir]
 - **Fourniture** : histoires, images, musiques et sons fournis par [le client ?], dans les formats [MP3, OGG ?]
 - **Droits** : le client garantit disposer des droits sur les textes, images et sons publiés.

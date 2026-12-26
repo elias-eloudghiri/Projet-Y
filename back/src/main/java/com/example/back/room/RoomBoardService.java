@@ -1,6 +1,9 @@
 package com.example.back.room;
 
 import com.example.back.room.RoomService.Player;
+import com.example.back.story.StoryBlock;
+import com.example.back.story.StoryContentRepository;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -17,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class RoomBoardService {
 
     private final RoomRepository repository;
+    private final StoryContentRepository contents;
     private final RoomPresence presence;
     private final ApplicationEventPublisher events;
 
@@ -33,6 +37,17 @@ public class RoomBoardService {
                 room.findParticipant(player.subject(), player.guest())
                         .orElseThrow(RoomException::notFound);
         return new Board(me.getId(), state(room));
+    }
+
+    /**
+     * Text of the room's story, reserved to participants (404 otherwise, like {@link #get}). Empty
+     * for a story imported before its PDF was analysed.
+     */
+    @Transactional(readOnly = true)
+    public List<StoryBlock> content(String code, Player player) {
+        Room room = repository.findByCode(code).orElseThrow(RoomException::notFound);
+        room.findParticipant(player.subject(), player.guest()).orElseThrow(RoomException::notFound);
+        return contents.find(room.getStory().getId()).orElse(List.of());
     }
 
     /**

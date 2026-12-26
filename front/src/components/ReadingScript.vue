@@ -24,7 +24,10 @@ interface Speaker {
 const cast = computed(() => {
   const colors = new Map(props.state.players.map((p) => [p.id, p.color]))
   return new Map<string, Speaker>(
-    props.state.characters.map((c) => [c.id, { id: c.id, name: c.name, color: colors.get(c.playerId) }]),
+    props.state.characters.map((c) => [
+      c.id,
+      { id: c.id, name: c.name, color: colors.get(c.playerId) },
+    ]),
   )
 })
 
@@ -42,14 +45,15 @@ function separator(index: number, count: number): string {
 <template>
   <div class="script">
     <p v-if="props.blocks.length === 0" class="empty" data-test="script-empty">
-      Le texte de l'histoire n'est pas encore disponible : il le sera une fois l'import des PDF en
-      place.
+      Le texte de cette histoire n'est pas disponible : son PDF a été importé avant l'analyse des
+      histoires.
     </p>
     <template v-for="(block, index) in props.blocks" :key="index">
       <p v-if="block.type === 'transition'" class="transition" data-test="transition">
         {{ block.text }}
       </p>
-      <div v-else class="line" data-test="line">
+      <!-- Images are displayed by US-10. -->
+      <div v-else-if="block.type === 'line'" class="line" data-test="line">
         <p class="speakers">
           <span v-if="block.label" class="name" data-test="speaker">{{ block.label }}</span>
           <template v-else>
@@ -63,6 +67,7 @@ function separator(index: number, count: number): string {
               >
             </template>
           </template>
+          <span v-if="block.note" class="note" data-test="note"> ({{ block.note }})</span>
         </p>
         <p v-for="(paragraph, p) in block.paragraphs" :key="p" class="text" data-test="text">
           {{ paragraph }}
@@ -98,6 +103,10 @@ function separator(index: number, count: number): string {
 .name {
   font-weight: 700;
   color: var(--name-color, var(--color-text));
+}
+
+.note {
+  color: var(--color-text);
 }
 
 .text {

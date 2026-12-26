@@ -1,4 +1,5 @@
 import { request } from './http'
+import type { StoryContent } from './stories'
 
 /** Same limits as the back (RoomService). */
 export const ROOM_PASSWORD_MIN_LENGTH = 4
@@ -88,6 +89,9 @@ export const roomsApi = {
   /** Full state; 404 for non-participants. */
   board: (code: string) =>
     request<RoomBoard>('GET', `/api/rooms/${encodeURIComponent(code)}/board`),
+  /** Text of the room's story, without colours; 404 for non-participants. */
+  content: (code: string) =>
+    request<StoryContent>('GET', `/api/rooms/${encodeURIComponent(code)}/content`),
   /** Creator only. Returns the new state, also pushed to every player. */
   assign: (code: string, characterId: string, participantId: string) =>
     request<RoomState>(

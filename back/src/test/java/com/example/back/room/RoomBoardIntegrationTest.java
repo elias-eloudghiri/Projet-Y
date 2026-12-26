@@ -171,6 +171,59 @@ class RoomBoardIntegrationTest {
                 .andExpect(jsonPath("$.code").value("ROOM_NOT_FOUND"));
     }
 
+    // --- Text of the story (US-03b) ---
+
+    @Test
+    void participantsGetTheTextOfTheStoryOthersGet404() throws Exception {
+        String code = room(2, 2);
+        Cookie guest = guest();
+        join(code, guest);
+        UUID narrator = board(code, creator).characters().getFirst().id();
+        String storyId =
+                JsonPath.read(
+                        mvc.perform(get("/api/rooms/" + code).cookie(creator))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString(),
+                        "$.story.id");
+        jdbc.update(
+                "INSERT INTO story_contents (story_id, blocks) VALUES (?::uuid, ?::jsonb)",
+                storyId,
+                "[{\"type\":\"line\",\"characterIds\":[\""
+                        + narrator
+                        + "\"],\"note\":\"et une horde\",\"paragraphs\":[\"Il était une fois\"]},"
+                        + "{\"type\":\"transition\",\"text\":\"Plus tard\"},"
+                        + "{\"type\":\"image\",\"key\":\"stories/x/images/1.jpg\",\"width\":40,"
+                        + "\"height\":30}]");
+
+        for (Cookie participant : List.of(creator, guest)) {
+            mvc.perform(get("/api/rooms/" + code.toLowerCase() + "/content").cookie(participant))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.blocks.length()").value(3))
+                    .andExpect(jsonPath("$.blocks[0].type").value("line"))
+                    .andExpect(jsonPath("$.blocks[0].characterIds[0]").value(narrator.toString()))
+                    .andExpect(jsonPath("$.blocks[0].note").value("et une horde"))
+                    .andExpect(jsonPath("$.blocks[0].label").doesNotExist())
+                    .andExpect(jsonPath("$.blocks[0].paragraphs[0]").value("Il était une fois"))
+                    .andExpect(jsonPath("$.blocks[1].text").value("Plus tard"))
+                    .andExpect(jsonPath("$.blocks[2].key").value("stories/x/images/1.jpg"));
+        }
+        mvc.perform(get("/api/rooms/" + code + "/content").cookie(guest()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ROOM_NOT_FOUND"));
+        mvc.perform(get("/api/rooms/ZZZZZZ/content").cookie(creator))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void storyImportedBeforeTheAnalysisHasNoText() throws Exception {
+        String code = room(2, 2);
+
+        mvc.perform(get("/api/rooms/" + code + "/content").cookie(creator))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blocks.length()").value(0));
+    }
+
     @Test
     void characterOfAnotherStoryIsRefused() throws Exception {
         String code = room(2, 3);

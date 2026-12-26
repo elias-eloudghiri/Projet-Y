@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { adminStoriesApi, formatSize, type Story } from '@/api/stories'
+import { adminStoriesApi, formatSize, type ImportIssue, type Story } from '@/api/stories'
 import { ApiError } from '@/api/http'
+import ImportIssues from '@/components/ImportIssues.vue'
 
 const route = useRoute()
 
@@ -11,6 +12,9 @@ const loading = ref(true)
 const error = ref<string | null>(null)
 /** Title of the story just imported, passed by the creation form. */
 const created = typeof route.query.created === 'string' ? route.query.created : null
+/** Warnings of that import, passed in the navigation state (lost on reload, on purpose). */
+const warnings: ImportIssue[] =
+  created && Array.isArray(window.history.state?.warnings) ? window.history.state.warnings : []
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -36,6 +40,8 @@ onMounted(async () => {
     <p v-if="created" class="alert alert-success" role="status">
       L'histoire « {{ created }} » a été ajoutée au catalogue.
     </p>
+    <ImportIssues v-if="created" :warnings="warnings" />
+
     <p v-if="error" class="alert alert-error" role="alert">{{ error }}</p>
     <p v-else-if="loading" class="muted">Chargement…</p>
     <p v-else-if="stories.length === 0" class="muted">Aucune histoire pour l'instant.</p>

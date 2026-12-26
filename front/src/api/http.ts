@@ -3,6 +3,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string | undefined,
     message: string,
+    /** Whole body of the error response, for errors that carry more than a message. */
+    readonly details?: unknown,
   ) {
     super(message)
   }
@@ -44,7 +46,12 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
 
 async function toError(response: Response): Promise<ApiError> {
   const data = await response.json().catch(() => null)
-  return new ApiError(response.status, data?.code, data?.message ?? 'Une erreur est survenue.')
+  return new ApiError(
+    response.status,
+    data?.code,
+    data?.message ?? 'Une erreur est survenue.',
+    data ?? undefined,
+  )
 }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

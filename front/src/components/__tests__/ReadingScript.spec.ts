@@ -51,7 +51,7 @@ function speakers(wrapper: ReturnType<typeof mountScript>) {
 }
 
 describe('ReadingScript', () => {
-  it("shows the name of the character in the colour of its player", () => {
+  it('shows the name of the character in the colour of its player', () => {
     const [name] = speakers(mountScript([line(['c-alice'], 'Tu as entendu ?')]))
 
     expect(name!.text()).toBe('Alice')
@@ -94,7 +94,9 @@ describe('ReadingScript', () => {
   })
 
   it('shows a character without player in the normal text colour', () => {
-    const [name] = speakers(mountScript([line(['c-alice'], 'Tu as entendu ?')], roomState('p-gone')))
+    const [name] = speakers(
+      mountScript([line(['c-alice'], 'Tu as entendu ?')], roomState('p-gone')),
+    )
 
     expect(name!.text()).toBe('Alice')
     expect(name!.attributes('style')).toBeUndefined()
@@ -111,7 +113,12 @@ describe('ReadingScript', () => {
 
   it('shows a label such as « ??? » in the normal text colour, hiding who speaks', () => {
     const wrapper = mountScript([
-      { type: 'line', characterIds: ['c-alice'], label: '???', paragraphs: ['Vous ne devriez pas être ici.'] },
+      {
+        type: 'line',
+        characterIds: ['c-alice'],
+        label: '???',
+        paragraphs: ['Vous ne devriez pas être ici.'],
+      },
     ])
 
     const [name] = speakers(wrapper)
@@ -133,6 +140,35 @@ describe('ReadingScript', () => {
 
     expect(wrapper.find('[data-test="text"]').text()).toBe('<b>gras</b>')
     expect(wrapper.find('b').exists()).toBe(false)
+  })
+
+  it('shows the precision after the names, in the normal text colour', () => {
+    const wrapper = mountScript([
+      {
+        type: 'line',
+        characterIds: ['c-alice'],
+        note: 'et une horde de robots',
+        paragraphs: ['Grr'],
+      },
+    ])
+
+    const note = wrapper.find('[data-test="note"]')
+    expect(note.text()).toBe('(et une horde de robots)')
+    expect(note.attributes('style')).toBeUndefined()
+    expect(note.classes()).not.toContain('name')
+    expect(wrapper.find('[data-test="speaker"]').text()).toBe('Alice')
+  })
+
+  it('ignores image blocks without error', () => {
+    const wrapper = mountScript([
+      line(['c-alice'], 'Avant'),
+      { type: 'image', key: 'stories/x/images/1.jpg', width: 40, height: 30 },
+      line(['c-yann'], 'Après'),
+    ])
+
+    expect(wrapper.findAll('[data-test="line"]')).toHaveLength(2)
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('stories/x')
   })
 
   it('says when the story has no text yet', () => {

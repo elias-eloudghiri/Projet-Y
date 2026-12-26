@@ -32,7 +32,7 @@ docker-compose.yml (à créer)
 - Lancer l'environnement : `docker compose up -d` (PostgreSQL + SeaweedFS)
 - Front (dev) : `cd front && npm run dev` (proxy `/api` → `localhost:8080`)
 - Back (dev) : `cd back && ./mvnw spring-boot:run` (JDK 25 requis)
-- Tests back : `cd back && ./mvnw test` (Testcontainers : Docker doit tourner)
+- Tests back : `cd back && ./mvnw test` (Testcontainers : Docker doit tourner). Le test d'import de RED MOON ne tourne que si `REDMOON_PDF` contient le chemin du PDF (fichier du client, jamais committé)
 - Vérifs front : `cd front && npm run type-check && npm run lint`
 - Tests front : `cd front && npm run test:unit -- --run` (Vitest + Vue Test Utils, fichiers `src/**/__tests__/*.spec.ts`)
 

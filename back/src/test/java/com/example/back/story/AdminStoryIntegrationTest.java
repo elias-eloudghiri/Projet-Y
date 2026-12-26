@@ -11,11 +11,14 @@ import com.example.back.MutableClock;
 import com.example.back.TestcontainersConfiguration;
 import com.example.back.auth.AuthCookies;
 import com.example.back.config.StorageProperties;
+import com.example.back.story.pdf.TestPdf;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
+import java.awt.Color;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,9 +42,17 @@ import software.amazon.awssdk.services.s3.S3Client;
 @ActiveProfiles("test")
 class AdminStoryIntegrationTest {
 
+    /** A story following the convention: the narrator, an image, then Alice. */
     private static final byte[] PDF =
-            "%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
-                    .getBytes(StandardCharsets.US_ASCII);
+            TestPdf.story()
+                    .newPage()
+                    .name("Narrateur")
+                    .line("Il était une fois")
+                    .image(Color.GREEN, 200, 100)
+                    .name("Alice")
+                    .line("Bonjour [rire]")
+                    .build();
+
     private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0};
 
     /** Each login from its own address, away from the login rate limiter. */
@@ -50,6 +61,8 @@ class AdminStoryIntegrationTest {
     @Autowired private MockMvc mvc;
 
     @Autowired private StoryRepository storyRepository;
+
+    @Autowired private StoryContentRepository contents;
 
     @Autowired private S3Client s3;
 
@@ -109,6 +122,8 @@ class AdminStoryIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(upload(storyJson(uniqueTitle(), 2, "\"Alice\""), pdf()).cookie(access))
                 .andExpect(status().isForbidden());
+        mvc.perform(multipart("/api/admin/stories/analyze").file(pdf()).cookie(access))
+                .andExpect(status().isForbidden());
 
         assertThat(storyRepository.count()).isEqualTo(stories);
         assertThat(objectCount()).isEqualTo(objects);
@@ -137,6 +152,13 @@ class AdminStoryIntegrationTest {
                         .andExpect(jsonPath("$.characters[1]").value("Alice"))
                         .andExpect(jsonPath("$.characters[2]").value("Bob"))
                         .andExpect(jsonPath("$.pdfSize").value(PDF.length))
+                        .andExpect(
+                                jsonPath("$.warnings[*].code")
+                                        .value(
+                                                org.hamcrest.Matchers.containsInAnyOrder(
+                                                        ImportIssue.BRACKETS,
+                                                        ImportIssue.UNUSED_CHARACTER)))
+                        .andExpect(jsonPath("$.warnings[1].text").value("Bob"))
                         .andReturn();
 
         UUID id = UUID.fromString(JsonPath.read(result.getResponse().getContentAsString(), "$.id"));
@@ -156,6 +178,144 @@ class AdminStoryIntegrationTest {
         var object = s3.getObjectAsBytes(b -> b.bucket(storage.bucket()).key(story.getPdfKey()));
         assertThat(object.asByteArray()).isEqualTo(PDF);
         assertThat(object.response().contentType()).isEqualTo("application/pdf");
+
+        // Content analysed from the PDF, characters by id, image extracted next to the PDF.
+        List<UUID> ids = story.getCharacters().stream().map(StoryCharacter::getId).toList();
+        List<StoryBlock> blocks = contents.find(id).orElseThrow();
+        String folder = story.getPdfKey().replace("story.pdf", "");
+        assertThat(blocks)
+                .containsExactly(
+                        new StoryBlock.Line(
+                                List.of(ids.get(0)),
+                                null,
+                                null,
+                                null,
+                                List.of("Il était une fois")),
+                        new StoryBlock.Image(folder + "images/1.jpg", 40, 30),
+                        new StoryBlock.Line(
+                                List.of(ids.get(1)), null, null, null, List.of("Bonjour [rire]")));
+        var image =
+                s3.getObjectAsBytes(b -> b.bucket(storage.bucket()).key(folder + "images/1.jpg"));
+        assertThat(image.response().contentType()).isEqualTo("image/jpeg");
+    }
+
+    @Test
+    void deletingAStoryDeletesItsContent() throws Exception {
+        String title = uniqueTitle();
+        create(title);
+        Story story =
+                storyRepository.findAllByOrderByCreatedAtDesc().stream()
+                        .filter(s -> s.getTitle().equals(title))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(contents.find(story.getId())).isPresent();
+
+        storyRepository.delete(story);
+
+        assertThat(contents.find(story.getId())).isEmpty();
+    }
+
+    // --- PDF analysis ---
+
+    @Test
+    void pdfThatCannotBeInterpretedIsRejectedWithEveryError() throws Exception {
+        byte[] wrong =
+                TestPdf.story()
+                        .newPage()
+                        .name("Alicia")
+                        .line("Un")
+                        .image(Color.GREEN, 200, 100)
+                        .name("Zorglub")
+                        .line("Deux [rire]")
+                        .build();
+        long stories = storyRepository.count();
+        int objects = objectCount();
+
+        mvc.perform(upload(storyJson(uniqueTitle(), 2, "\"Alice\""), pdf(wrong)).cookie(admin))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PDF"))
+                .andExpect(
+                        jsonPath("$.message").value("Le PDF ne peut pas être importé : 2 erreurs."))
+                .andExpect(jsonPath("$.errors.length()").value(2))
+                .andExpect(jsonPath("$.errors[0].code").value(ImportIssue.UNKNOWN_CHARACTER))
+                .andExpect(jsonPath("$.errors[0].page").value(2))
+                .andExpect(jsonPath("$.errors[0].text").value("Alicia"))
+                .andExpect(jsonPath("$.errors[0].rule").value(ImportIssue.RULE_NAMES))
+                .andExpect(
+                        jsonPath("$.errors[0].message")
+                                .value(
+                                        "Page 2 : « Alicia » n'est pas un personnage déclaré."
+                                                + " Vouliez-vous dire « Alice » ?"))
+                .andExpect(jsonPath("$.errors[1].text").value("Zorglub"))
+                .andExpect(jsonPath("$.warnings[0].code").value(ImportIssue.BRACKETS));
+
+        assertThat(storyRepository.count()).isEqualTo(stories);
+        assertThat(objectCount()).isEqualTo(objects);
+    }
+
+    @Test
+    void pdfWithoutTextIsRejected() throws Exception {
+        assertRejected(
+                storyJson(uniqueTitle(), 2, "\"Alice\""),
+                pdf(TestPdf.withoutText()),
+                400,
+                "Le PDF ne peut pas être importé : Le PDF ne contient pas de texte exploitable"
+                        + " (document scanné ?).");
+    }
+
+    @Test
+    void analysisFindsTheCharactersWithoutStoringAnything() throws Exception {
+        byte[] story =
+                TestPdf.story()
+                        .newPage()
+                        .name("Narrateur")
+                        .line("Il était une fois")
+                        .name("Alice :")
+                        .line("Un")
+                        .name("MONODOM")
+                        .line("Deux")
+                        .name("Monodom")
+                        .line("Trois")
+                        .name("MONODOM")
+                        .build();
+        long stories = storyRepository.count();
+        int objects = objectCount();
+
+        mvc.perform(multipart("/api/admin/stories/analyze").file(pdf(story)).cookie(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.characters.length()").value(2))
+                .andExpect(jsonPath("$.characters[0]").value("Alice"))
+                .andExpect(jsonPath("$.characters[1]").value("MONODOM"))
+                .andExpect(jsonPath("$.errors.length()").value(0))
+                .andExpect(jsonPath("$.warnings[0].code").value(ImportIssue.NAME_WITHOUT_LINE));
+
+        assertThat(storyRepository.count()).isEqualTo(stories);
+        assertThat(objectCount()).isEqualTo(objects);
+    }
+
+    @Test
+    void analysisReportsAnUnusablePdf() throws Exception {
+        mvc.perform(
+                        multipart("/api/admin/stories/analyze")
+                                .file(pdf(TestPdf.withoutText()))
+                                .cookie(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.characters.length()").value(0))
+                .andExpect(jsonPath("$.errors[0].code").value(ImportIssue.NO_TEXT));
+    }
+
+    @Test
+    void analysisChecksTheFile() throws Exception {
+        mvc.perform(multipart("/api/admin/stories/analyze").cookie(admin))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Le PDF de l'histoire est obligatoire."));
+        mvc.perform(
+                        multipart("/api/admin/stories/analyze")
+                                .file(
+                                        new MockMultipartFile(
+                                                "pdf", "histoire.pdf", "application/pdf", PNG))
+                                .cookie(admin))
+                .andExpect(status().isUnsupportedMediaType());
     }
 
     @Test
@@ -343,7 +503,11 @@ class AdminStoryIntegrationTest {
     }
 
     private static MockMultipartFile pdf() {
-        return new MockMultipartFile("pdf", "histoire.pdf", "application/pdf", PDF);
+        return pdf(PDF);
+    }
+
+    private static MockMultipartFile pdf(byte[] content) {
+        return new MockMultipartFile("pdf", "histoire.pdf", "application/pdf", content);
     }
 
     private static String storyJson(String title, Object maxPlayers, String characters) {

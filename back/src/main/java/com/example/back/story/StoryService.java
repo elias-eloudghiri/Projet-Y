@@ -2,6 +2,11 @@ package com.example.back.story;
 
 import com.example.back.config.StoryProperties;
 import com.example.back.storage.ObjectStorage;
+import com.example.back.story.StoryParser.CharacterDetection;
+import com.example.back.story.StoryParser.ExtractedImage;
+import com.example.back.story.StoryParser.ParsedBlock;
+import com.example.back.story.StoryParser.StoryAnalysis;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -19,6 +24,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -40,9 +46,12 @@ public class StoryService {
     private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
     private final StoryRepository repository;
+    private final StoryContentRepository contents;
+    private final StoryParser parser;
     private final ObjectStorage storage;
     private final StoryProperties properties;
     private final Clock clock;
+    private final TransactionTemplate transaction;
 
     /**
      * @param characters the characters besides the narrator, who is always added first
@@ -51,10 +60,24 @@ public class StoryService {
             String title, String description, Integer maxPlayers, List<String> characters) {}
 
     /**
-     * Validates the story, uploads its PDF then saves its metadata. The PDF is removed again if the
-     * metadata cannot be saved, so no orphan file stays in the bucket.
+     * @param warnings problems of the PDF that did not prevent the import
      */
-    public Story create(NewStory request, MultipartFile pdf, UUID adminId) {
+    public record CreatedStory(Story story, List<ImportIssue> warnings) {}
+
+    /**
+     * Characters found in a PDF, to pre-fill the import form, with the problems the import would
+     * meet.
+     */
+    public record CharacterAnalysis(
+            List<String> characters, List<ImportIssue> errors, List<ImportIssue> warnings) {}
+
+    /**
+     * Validates the story and analyses its PDF (docs/convention-pdf.md), then uploads the PDF and
+     * its images and saves the story with its content in one transaction. A refused PDF leaves
+     * nothing behind; the uploaded files are removed again if the story cannot be saved, so no
+     * orphan file stays in the bucket.
+     */
+    public CreatedStory create(NewStory request, MultipartFile pdf, UUID adminId) {
         String title = strip(request.title());
         String description = strip(request.description());
         int maxPlayers = validateMaxPlayers(request.maxPlayers());
@@ -66,29 +89,112 @@ public class StoryService {
             throw titleTaken();
         }
 
+        List<String> declared = new ArrayList<>();
+        declared.add(NARRATOR_NAME);
+        declared.addAll(characters);
+        StoryAnalysis analysis = parser.parse(bytes(pdf), declared);
+        if (!analysis.errors().isEmpty()) {
+            throw new StoryImportException(analysis.errors(), analysis.warnings());
+        }
+
+        String folder = "stories/" + UUID.randomUUID() + "/";
         Story story =
                 new Story(
                         title,
                         description,
                         maxPlayers,
-                        "stories/" + UUID.randomUUID() + "/story.pdf",
+                        folder + "story.pdf",
                         pdf.getSize(),
                         adminId,
                         clock.instant());
-        story.addCharacter(NARRATOR_NAME, true);
-        characters.forEach(name -> story.addCharacter(name, false));
+        declared.forEach(name -> story.addCharacter(name, name.equals(NARRATOR_NAME)));
 
-        try (InputStream content = pdf.getInputStream()) {
-            storage.put(story.getPdfKey(), content, pdf.getSize(), PDF_CONTENT_TYPE);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        List<String> uploaded = new ArrayList<>();
         try {
-            return repository.save(story);
+            try (InputStream content = pdf.getInputStream()) {
+                storage.put(story.getPdfKey(), content, pdf.getSize(), PDF_CONTENT_TYPE);
+            }
+            uploaded.add(story.getPdfKey());
+            List<String> imageKeys = new ArrayList<>();
+            for (ExtractedImage image : analysis.images()) {
+                String key = folder + "images/" + (imageKeys.size() + 1) + "." + image.extension();
+                storage.put(
+                        key,
+                        new ByteArrayInputStream(image.data()),
+                        image.data().length,
+                        image.contentType());
+                uploaded.add(key);
+                imageKeys.add(key);
+            }
+            Story saved =
+                    transaction.execute(
+                            status -> {
+                                Story persisted = repository.saveAndFlush(story);
+                                contents.save(
+                                        persisted.getId(),
+                                        toBlocks(analysis, persisted.getCharacters(), imageKeys));
+                                return persisted;
+                            });
+            return new CreatedStory(saved, analysis.warnings());
+        } catch (IOException e) {
+            uploaded.forEach(storage::deleteQuietly);
+            throw new UncheckedIOException(e);
         } catch (RuntimeException e) {
-            storage.deleteQuietly(story.getPdfKey());
+            uploaded.forEach(storage::deleteQuietly);
             // Same title saved by a concurrent import since the check above.
             throw e instanceof DataIntegrityViolationException ? titleTaken() : e;
+        }
+    }
+
+    /** Analyses a PDF without storing anything. */
+    public CharacterAnalysis analyze(MultipartFile pdf) {
+        validatePdf(pdf);
+        CharacterDetection detection = parser.detectCharacters(bytes(pdf), NARRATOR_NAME);
+        return new CharacterAnalysis(
+                detection.characters(), detection.errors(), detection.warnings());
+    }
+
+    /** Character indexes become story_characters ids, image indexes object keys. */
+    private static List<StoryBlock> toBlocks(
+            StoryAnalysis analysis, List<StoryCharacter> characters, List<String> imageKeys) {
+        List<UUID> ids = characters.stream().map(StoryCharacter::getId).toList();
+        return analysis.blocks().stream()
+                .map(
+                        block ->
+                                switch (block) {
+                                    case ParsedBlock.Line line ->
+                                            (StoryBlock)
+                                                    new StoryBlock.Line(
+                                                            line.characters().stream()
+                                                                    .map(ids::get)
+                                                                    .toList(),
+                                                            line.label(),
+                                                            line.note(),
+                                                            line.excluded() == null
+                                                                    ? null
+                                                                    : line.excluded().stream()
+                                                                            .map(ids::get)
+                                                                            .toList(),
+                                                            line.paragraphs());
+                                    case ParsedBlock.Transition transition ->
+                                            new StoryBlock.Transition(transition.text());
+                                    case ParsedBlock.Image image -> {
+                                        ExtractedImage extracted =
+                                                analysis.images().get(image.index());
+                                        yield new StoryBlock.Image(
+                                                imageKeys.get(image.index()),
+                                                extracted.width(),
+                                                extracted.height());
+                                    }
+                                })
+                .toList();
+    }
+
+    private static byte[] bytes(MultipartFile pdf) {
+        try {
+            return pdf.getBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

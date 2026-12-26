@@ -2,6 +2,7 @@ package com.example.back.room;
 
 import com.example.back.config.RoomProperties;
 import com.example.back.room.RoomService.Player;
+import com.example.back.story.StoryBlock;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
@@ -57,6 +58,11 @@ public class RoomController {
     public record JoinRequest(String password) {}
 
     /**
+     * @param blocks in reading order (docs/convention-pdf.md)
+     */
+    public record StoryContentResponse(List<StoryBlock> blocks) {}
+
+    /**
      * @param participantId the player's id, as given in {@link RoomState.PlayerState#id()}
      */
     public record AssignRequest(UUID participantId) {}
@@ -107,6 +113,13 @@ public class RoomController {
     public RoomBoardService.Board board(
             @PathVariable String code, @AuthenticationPrincipal Jwt jwt) {
         return boardService.get(normalize(code), Player.from(jwt));
+    }
+
+    /** Text of the room's story, without colours; reserved to participants. */
+    @GetMapping("/{code}/content")
+    public StoryContentResponse content(
+            @PathVariable String code, @AuthenticationPrincipal Jwt jwt) {
+        return new StoryContentResponse(boardService.content(normalize(code), Player.from(jwt)));
     }
 
     /** Gives a character to a player; reserved to the creator. Returns the new state. */
