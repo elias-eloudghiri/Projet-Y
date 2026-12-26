@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { roomsApi, type Room } from '@/api/rooms'
 import type { StoryBlock } from '@/api/stories'
 import { ApiError } from '@/api/http'
 import { useRoomState } from '@/composables/useRoomState'
+import { isEveryone, isLine, readersOf } from '@/reading/readers'
 import AssignmentPanel from '@/components/AssignmentPanel.vue'
 import PlayerName from '@/components/PlayerName.vue'
+import ReaderIndicator from '@/components/ReaderIndicator.vue'
+import ReadingControls from '@/components/ReadingControls.vue'
 import ReadingScript from '@/components/ReadingScript.vue'
 
 /**
@@ -14,12 +17,15 @@ import ReadingScript from '@/components/ReadingScript.vue'
  * text of the story, each character's name in the colour of its player (US-08). The attribution
  * panel opens over the page: the creator changes the attribution without leaving the reading
  * (US-07), and every name is recoloured at once.
+ *
+ * US-09: the indicator at the top shows who reads the current line, the same for everyone; the
+ * creator moves the reading with the controls at the bottom, the keyboard or a click on a line.
  */
 const route = useRoute()
 const router = useRouter()
 const code = String(route.params.code).toUpperCase()
 const live = useRoomState(code)
-const { meId, state, isCreator, moveError } = live
+const { meId, state, isCreator, moveError, readingBusy, readingError } = live
 
 const room = ref<Room | null>(null)
 const error = ref<string | null>(null)
@@ -27,6 +33,16 @@ const panelOpen = ref(false)
 /** Content of the story, analysed from its PDF at import (docs/convention-pdf.md). */
 const blocks = ref<StoryBlock[]>([])
 let stopFollowing: (() => void) | null = null
+
+/** Derived from the attribution as shown: a move changes the reader at once (US-07). */
+const readers = computed(() =>
+  state.value ? readersOf(blocks.value[state.value.position], state.value) : [],
+)
+const everyone = computed(() => (state.value ? isEveryone(readers.value, state.value) : false))
+const hasText = computed(() => blocks.value.some(isLine))
+const finished = computed(
+  () => hasText.value && (state.value?.position ?? 0) >= blocks.value.length,
+)
 
 onMounted(async () => {
   try {
@@ -61,6 +77,13 @@ onUnmounted(() => stopFollowing?.())
     </template>
     <p v-else-if="!room || !state" class="muted">Chargement…</p>
     <template v-else>
+      <ReaderIndicator
+        v-if="hasText"
+        class="reader-bar"
+        :readers="readers"
+        :everyone="everyone"
+        :finished="finished"
+      />
       <div class="head">
         <div>
           <p class="eyebrow">Lecture en cours</p>
@@ -88,7 +111,25 @@ onUnmounted(() => stopFollowing?.())
           />
         </li>
       </ul>
-      <ReadingScript class="reading" :blocks="blocks" :state="state" />
+      <ReadingScript
+        class="reading"
+        :blocks="blocks"
+        :state="state"
+        :selectable="isCreator && !readingBusy"
+        @select="(position) => live.moveReading(position)"
+      />
+      <div v-if="isCreator && hasText" class="commands">
+        <p v-if="readingError" class="alert alert-error" role="alert" data-test="reading-error">
+          {{ readingError }}
+        </p>
+        <ReadingControls
+          :blocks="blocks"
+          :position="state.position"
+          :busy="readingBusy"
+          :keyboard="!panelOpen"
+          @move="(position) => live.moveReading(position)"
+        />
+      </div>
       <AssignmentPanel
         :open="panelOpen"
         :state="state"
@@ -109,6 +150,24 @@ onUnmounted(() => stopFollowing?.())
 
 .muted {
   color: var(--color-text-muted);
+}
+
+/* Kept on screen while the text scrolls; the card has no overflow, sticky works. */
+.reader-bar {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 2;
+  margin-bottom: 1.25rem;
+}
+
+.commands {
+  position: sticky;
+  bottom: 0.5rem;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 2rem;
 }
 
 .back {

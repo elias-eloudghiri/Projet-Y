@@ -118,7 +118,9 @@ Les US de cette section affichent le contenu analysé à l'import : elles néces
 
 **US-09** · En tant que joueur, je veux savoir qui doit lire.
 - Un indicateur en haut de l'écran, identique pour tous, affiche la couleur et le pseudo du lecteur en cours.
-- Le créateur fait avancer la lecture ; la position est synchronisée chez tous. [interaction à préciser : bouton, clavier…]
+- Le créateur fait avancer la lecture ; la position est synchronisée chez tous.
+- Interaction retenue : boutons « Précédent » / « Suivant » dans une barre fixée en bas de l'écran (créateur seulement), raccourcis clavier → ou Espace (suivant) et ← (précédent), clic sur une réplique pour y aller. Les transitions et les images sont sautées : elles ne sont jamais lues. Après la dernière réplique, « Terminer » signale la fin de l'histoire chez tous.
+- Lecteurs : le joueur du personnage ; pour « X et Y », les joueurs de chacun ; pour un chœur, tous les joueurs sauf ceux des personnages exclus. L'indicateur montre des joueurs, jamais le nom d'un personnage caché (`??? (Spade)`).
 
 **US-10** · En tant que joueur, je veux voir les images de l'histoire et pouvoir les passer en plein écran.
 - Les images s'affichent telles quelles dans le fil du texte.

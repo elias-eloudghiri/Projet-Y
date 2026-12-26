@@ -63,6 +63,12 @@ export interface RoomState {
   players: BoardPlayer[]
   /** In story order, the narrator first. */
   characters: BoardCharacter[]
+  /**
+   * Reading position (US-09): index of the current block of the content, a line once the reading
+   * has started, or the number of blocks at the end of the story. Who reads is derived from it
+   * (`reading/readers.ts`).
+   */
+  position: number
 }
 
 export interface RoomBoard {
@@ -99,6 +105,16 @@ export const roomsApi = {
       `/api/rooms/${encodeURIComponent(code)}/assignments/${encodeURIComponent(characterId)}`,
       { participantId },
     ),
+  /**
+   * Creator only, during the reading: moves to a line, or to the end (number of blocks).
+   * `expected` is the displayed position: 409 POSITION_CONFLICT when it is out of date, so that a
+   * double click moves only once.
+   */
+  moveReading: (code: string, expected: number, position: number) =>
+    request<RoomState>('PUT', `/api/rooms/${encodeURIComponent(code)}/position`, {
+      expected,
+      position,
+    }),
   /** Creator only, once every player is in and has a character. */
   start: (code: string) =>
     request<RoomState>('POST', `/api/rooms/${encodeURIComponent(code)}/start`),

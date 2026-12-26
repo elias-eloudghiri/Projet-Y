@@ -15,6 +15,9 @@ export function useRoomState(code: string) {
   /** Moves sent and not answered yet: character id → player id. */
   const pending = reactive(new Map<string, string>())
   const moveError = ref<string | null>(null)
+  /** A reading move sent and not answered yet: the controls wait for it. */
+  const readingBusy = ref(false)
+  const readingError = ref<string | null>(null)
 
   /** What the page shows: the server state with the pending moves on top. */
   const state = computed<RoomState | null>(() => {
@@ -103,6 +106,34 @@ export function useRoomState(code: string) {
     }
   }
 
+  /**
+   * Moves the reading (creator only, US-09). Not shown before the server answers: every player,
+   * the creator included, sees the position the server confirmed. One move at a time; a position
+   * out of date (another tab moved meanwhile) only reloads the state.
+   */
+  async function moveReading(position: number) {
+    const current = confirmed.value
+    if (!current || readingBusy.value || position === current.position) {
+      return
+    }
+    readingBusy.value = true
+    readingError.value = null
+    try {
+      apply(await roomsApi.moveReading(code, current.position, position))
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'POSITION_CONFLICT') {
+        await load().catch(() => undefined)
+      } else {
+        readingError.value =
+          e instanceof ApiError
+            ? `La lecture n'a pas bougé : ${e.message}`
+            : "La lecture n'a pas bougé : le serveur est injoignable. Réessaie."
+      }
+    } finally {
+      readingBusy.value = false
+    }
+  }
+
   /** Live updates until the returned function is called. */
   function follow(): () => void {
     return followRoom(code, {
@@ -122,11 +153,14 @@ export function useRoomState(code: string) {
     state,
     isCreator,
     moveError,
+    readingBusy,
+    readingError,
     playerOf,
     characterColor,
     apply,
     load,
     move,
+    moveReading,
     follow,
   }
 }

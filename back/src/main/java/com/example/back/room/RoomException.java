@@ -76,6 +76,26 @@ public class RoomException extends RuntimeException {
         return new RoomException(HttpStatus.CONFLICT, "ROOM_NOT_READY", message);
     }
 
+    static RoomException notPlaying() {
+        return new RoomException(
+                HttpStatus.CONFLICT, "ROOM_NOT_PLAYING", "La lecture n'a pas commencé.");
+    }
+
+    static RoomException invalidPosition() {
+        return new RoomException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_POSITION",
+                "Cette position ne correspond à aucune réplique de l'histoire.");
+    }
+
+    /** The caller moved from a position that is no longer the current one (double click…). */
+    static RoomException positionConflict() {
+        return new RoomException(
+                HttpStatus.CONFLICT,
+                "POSITION_CONFLICT",
+                "La lecture a déjà avancé : la position affichée n'était plus à jour.");
+    }
+
     static RoomException tooManyAttempts(Duration retryAfter) {
         // Rounded up: retrying after the announced delay must succeed.
         long seconds = Math.max(1, (retryAfter.toMillis() + 999) / 1000);

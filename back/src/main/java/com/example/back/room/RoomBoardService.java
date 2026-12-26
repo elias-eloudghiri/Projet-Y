@@ -5,15 +5,16 @@ import com.example.back.story.StoryBlock;
 import com.example.back.story.StoryContentRepository;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Attribution board (US-06): who plays which character, and the start of the reading. The server is
- * the source of truth: every change is checked and saved under a lock on the room row, then
- * broadcast once committed (see RoomBroadcaster).
+ * Attribution board (US-06): who plays which character, the start of the reading and its position
+ * (US-09). The server is the source of truth: every change is checked and saved under a lock on the
+ * room row, then broadcast once committed (see RoomBroadcaster).
  */
 @Service
 @RequiredArgsConstructor
@@ -47,7 +48,7 @@ public class RoomBoardService {
     public List<StoryBlock> content(String code, Player player) {
         Room room = repository.findByCode(code).orElseThrow(RoomException::notFound);
         room.findParticipant(player.subject(), player.guest()).orElseThrow(RoomException::notFound);
-        return contents.find(room.getStory().getId()).orElse(List.of());
+        return blocks(room);
     }
 
     /**
@@ -90,9 +91,58 @@ public class RoomBoardService {
         if (!room.isReadyToStart()) {
             throw RoomException.notReady("Chaque joueur doit avoir au moins un personnage.");
         }
-        room.start();
+        room.start(firstLine(blocks(room)));
         changed(room);
         return state(room);
+    }
+
+    /**
+     * Moves the reading (US-09): reserved to the creator, during the reading. The target is a line
+     * of the story, or the end (the number of blocks): transitions and images are shown but never
+     * read, so they are never a position.
+     *
+     * <p>Safe against double clicks: the caller sends the position it displays ({@code expected}).
+     * A target already reached changes nothing and is not broadcast; a move from a position that is
+     * no longer the current one is refused (409), so that two quick clicks never move twice.
+     */
+    @Transactional
+    public RoomState moveReading(String code, Integer expected, Integer position, Player player) {
+        Room room = lockAsCreator(code, player);
+        if (room.getStatus() != RoomStatus.PLAYING) {
+            throw RoomException.notPlaying();
+        }
+        if (expected == null || position == null || !isPosition(blocks(room), position)) {
+            throw RoomException.invalidPosition();
+        }
+        if (position == room.getReadingPosition()) {
+            return state(room);
+        }
+        if (expected != room.getReadingPosition()) {
+            throw RoomException.positionConflict();
+        }
+        room.moveReadingTo(position);
+        changed(room);
+        return state(room);
+    }
+
+    /** A line of the content, or the end of the story. */
+    private static boolean isPosition(List<StoryBlock> blocks, int position) {
+        return position == blocks.size()
+                || (position >= 0
+                        && position < blocks.size()
+                        && blocks.get(position) instanceof StoryBlock.Line);
+    }
+
+    /** The first line of the content; the end of the story if it has none. */
+    private static int firstLine(List<StoryBlock> blocks) {
+        return IntStream.range(0, blocks.size())
+                .filter(i -> blocks.get(i) instanceof StoryBlock.Line)
+                .findFirst()
+                .orElse(blocks.size());
+    }
+
+    private List<StoryBlock> blocks(Room room) {
+        return contents.find(room.getStory().getId()).orElse(List.of());
     }
 
     /** Non-participants get a 404, as for reading the room; other players a 403. */

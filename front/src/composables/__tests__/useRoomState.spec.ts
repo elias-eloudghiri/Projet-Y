@@ -4,7 +4,7 @@ import type { RoomState } from '@/api/rooms'
 import type { RoomLiveHandlers } from '@/api/realtime'
 import { ApiError } from '@/api/http'
 
-const api = vi.hoisted(() => ({ board: vi.fn(), assign: vi.fn() }))
+const api = vi.hoisted(() => ({ board: vi.fn(), assign: vi.fn(), moveReading: vi.fn() }))
 const live = vi.hoisted(() => ({ handlers: null as RoomLiveHandlers | null }))
 
 vi.mock('@/api/rooms', () => ({ roomsApi: api }))
@@ -20,7 +20,7 @@ import { useRoomState } from '../useRoomState'
 const CREATOR = '#60A5FA'
 const GUEST = '#F472B6'
 
-function roomState(version: number, narratorPlayer: string): RoomState {
+function roomState(version: number, narratorPlayer: string, position = 0): RoomState {
   return {
     version,
     status: 'PLAYING',
@@ -47,6 +47,7 @@ function roomState(version: number, narratorPlayer: string): RoomState {
       { id: 'c-narrator', name: 'Narrateur', isNarrator: true, playerId: narratorPlayer },
       { id: 'c-alice', name: 'Alice', isNarrator: false, playerId: 'p-creator' },
     ],
+    position,
   }
 }
 
@@ -117,5 +118,69 @@ describe('useRoomState: colour of a character', () => {
     const room = await loaded('p-guest')
 
     expect(room.isCreator.value).toBe(false)
+  })
+})
+
+describe('useRoomState: reading position (US-09)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    live.handlers = null
+  })
+
+  it('takes the position of a broadcast and ignores an older one', async () => {
+    const room = await loaded()
+
+    live.handlers!.onEvent({ type: 'STATE', state: roomState(7, 'p-guest', 4) })
+    live.handlers!.onEvent({ type: 'STATE', state: roomState(6, 'p-guest', 2) })
+
+    expect(room.state.value?.position).toBe(4)
+  })
+
+  it('sends the displayed position with the target and shows the confirmed state', async () => {
+    const room = await loaded('p-creator')
+    api.moveReading.mockResolvedValue(roomState(6, 'p-guest', 3))
+
+    await room.moveReading(3)
+
+    expect(api.moveReading).toHaveBeenCalledWith('ABCDEFGH', 0, 3)
+    expect(room.state.value?.position).toBe(3)
+    expect(room.readingBusy.value).toBe(false)
+  })
+
+  it('sends one move at a time', async () => {
+    const room = await loaded('p-creator')
+    let answer!: (state: RoomState) => void
+    api.moveReading.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    const first = room.moveReading(3)
+    expect(room.readingBusy.value).toBe(true)
+    await room.moveReading(3)
+    answer(roomState(6, 'p-guest', 3))
+    await first
+
+    expect(api.moveReading).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads the state without error when the displayed position was out of date', async () => {
+    const room = await loaded('p-creator')
+    api.moveReading.mockRejectedValue(new ApiError(409, 'POSITION_CONFLICT', 'Pas à jour.'))
+    api.board.mockResolvedValue({ meId: 'p-creator', state: roomState(8, 'p-guest', 5) })
+
+    await room.moveReading(3)
+
+    expect(room.state.value?.position).toBe(5)
+    expect(room.readingError.value).toBeNull()
+  })
+
+  it('tells why a move was refused', async () => {
+    const room = await loaded('p-guest')
+    api.moveReading.mockRejectedValue(
+      new ApiError(403, 'ROOM_NOT_CREATOR', 'Seul le créateur de la room peut faire ça.'),
+    )
+
+    await room.moveReading(3)
+
+    expect(room.state.value?.position).toBe(0)
+    expect(room.readingError.value).toContain('Seul le créateur')
   })
 })

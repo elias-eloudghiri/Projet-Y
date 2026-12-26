@@ -39,6 +39,7 @@ const state: RoomState = {
     { id: 'c-alice', name: 'Alice', isNarrator: false, playerId: 'p-creator' },
     { id: 'c-bob', name: 'Bob', isNarrator: false, playerId: 'p-creator' },
   ],
+  position: 0,
 }
 
 function mountBoard(editable: boolean, meId = 'p-creator') {

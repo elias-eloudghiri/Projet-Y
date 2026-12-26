@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { RoomState } from '@/api/rooms'
 import type { StoryBlock, StoryLine } from '@/api/stories'
 
@@ -7,11 +7,46 @@ import type { StoryBlock, StoryLine } from '@/api/stories'
  * Text of the story as every player reads it. Only the name of each character is coloured, in the
  * colour of the player who reads it, derived from the current attribution: a move recolours every
  * name at once. Replies keep the normal text colour.
+ *
+ * The current line (`state.position`, US-09) is highlighted and brought on screen for everyone; at
+ * the end of the story, the end mark is. The creator may click a line to move the reading there.
  */
 const props = defineProps<{
   blocks: StoryBlock[]
   state: RoomState
+  /** The creator: a click on a line moves the reading there. */
+  selectable?: boolean
 }>()
+
+const emit = defineEmits<{ select: [position: number] }>()
+
+const root = ref<HTMLElement | null>(null)
+const finished = computed(
+  () => props.blocks.length > 0 && props.state.position >= props.blocks.length,
+)
+
+/** Centres the current line, or the end mark, without animation if the player asked for less. */
+async function showCurrent() {
+  await nextTick()
+  const target = root.value?.querySelector<HTMLElement>('[aria-current="step"]')
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  // Missing in jsdom.
+  target?.scrollIntoView?.({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
+}
+
+watch(
+  () => [props.state.position, props.blocks.length],
+  () => showCurrent(),
+)
+onMounted(() => showCurrent())
+
+function select(index: number) {
+  // A click that ends a text selection is not a command.
+  if (!props.selectable || index === props.state.position || window.getSelection()?.toString()) {
+    return
+  }
+  emit('select', index)
+}
 
 interface Speaker {
   id: string
@@ -43,7 +78,7 @@ function separator(index: number, count: number): string {
 </script>
 
 <template>
-  <div class="script">
+  <div ref="root" class="script">
     <p v-if="props.blocks.length === 0" class="empty" data-test="script-empty">
       Le texte de cette histoire n'est pas disponible : son PDF a été importé avant l'analyse des
       histoires.
@@ -53,7 +88,19 @@ function separator(index: number, count: number): string {
         {{ block.text }}
       </p>
       <!-- Images are displayed by US-10. -->
-      <div v-else-if="block.type === 'line'" class="line" data-test="line">
+      <div
+        v-else-if="block.type === 'line'"
+        class="line"
+        :class="{ current: index === props.state.position, selectable: props.selectable }"
+        :aria-current="index === props.state.position ? 'step' : undefined"
+        :title="
+          props.selectable && index !== props.state.position
+            ? 'Cliquer pour aller à cette réplique'
+            : undefined
+        "
+        data-test="line"
+        @click="select(index)"
+      >
         <p class="speakers">
           <span v-if="block.label" class="name" data-test="speaker">{{ block.label }}</span>
           <template v-else>
@@ -74,6 +121,7 @@ function separator(index: number, count: number): string {
         </p>
       </div>
     </template>
+    <p v-if="finished" class="the-end" aria-current="step" data-test="the-end">Fin</p>
   </div>
 </template>
 
@@ -93,6 +141,48 @@ function separator(index: number, count: number): string {
   color: var(--color-text-muted);
   font-style: italic;
   text-align: left;
+}
+
+.line {
+  padding: 0.6rem 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  transition:
+    background-color 0.2s,
+    border-color 0.2s;
+  /* Room for the sticky indicator and controls when the line is brought on screen. */
+  scroll-margin: 6rem 0;
+}
+
+.line.selectable:not(.current) {
+  cursor: pointer;
+}
+
+.line.selectable:not(.current):hover {
+  background: var(--color-surface-raised);
+}
+
+.line.current {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  border-color: var(--color-accent);
+}
+
+.the-end {
+  padding: 1rem;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-heading);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  scroll-margin: 6rem 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line {
+    transition: none;
+  }
 }
 
 .speakers {

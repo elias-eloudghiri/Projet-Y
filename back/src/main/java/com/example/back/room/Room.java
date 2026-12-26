@@ -66,9 +66,19 @@ public class Room {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    /** Increased on every change of the shared state (players, attribution, status). */
+    /**
+     * Increased on every change of the shared state (players, attribution, status, reading
+     * position).
+     */
     @Column(name = "state_version", nullable = false)
     private long stateVersion;
+
+    /**
+     * Index of the current block in the story content (US-09): a line, or the number of blocks once
+     * the end is reached. Checked against the content by RoomBoardService.
+     */
+    @Column(name = "reading_position", nullable = false)
+    private int readingPosition;
 
     @OneToMany(mappedBy = "room", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("joinedAt, id")
@@ -201,8 +211,25 @@ public class Room {
                 && participants.stream().allMatch(p -> characterCount(p) > 0);
     }
 
-    void start() {
+    /**
+     * @param firstPosition the first line of the story, checked by the caller
+     */
+    void start(int firstPosition) {
         status = RoomStatus.PLAYING;
+        readingPosition = firstPosition;
+    }
+
+    /**
+     * Moves the reading to a position checked by the caller.
+     *
+     * @return whether anything changed
+     */
+    boolean moveReadingTo(int position) {
+        if (position == readingPosition) {
+            return false;
+        }
+        readingPosition = position;
+        return true;
     }
 
     /** To be called by every change that is broadcast to the players. */

@@ -35,6 +35,7 @@ function roomState(alicePlayer = 'p-creator', narratorPlayer = 'p-guest'): RoomS
       { id: 'c-alice', name: 'Alice', isNarrator: false, playerId: alicePlayer },
       { id: 'c-yann', name: 'Yann', isNarrator: false, playerId: 'p-creator' },
     ],
+    position: 0,
   }
 }
 
@@ -42,8 +43,12 @@ function line(characterIds: string[], ...paragraphs: string[]): StoryBlock {
   return { type: 'line', characterIds, paragraphs }
 }
 
-function mountScript(blocks: StoryBlock[], state = roomState()) {
-  return mount(ReadingScript, { props: { blocks, state } })
+function mountScript(blocks: StoryBlock[], state = roomState(), selectable = false) {
+  return mount(ReadingScript, { props: { blocks, state, selectable } })
+}
+
+function at(position: number): RoomState {
+  return { ...roomState(), position }
 }
 
 function speakers(wrapper: ReturnType<typeof mountScript>) {
@@ -173,5 +178,71 @@ describe('ReadingScript', () => {
 
   it('says when the story has no text yet', () => {
     expect(mountScript([]).find('[data-test="script-empty"]').exists()).toBe(true)
+  })
+})
+
+describe('ReadingScript: current line (US-09)', () => {
+  const blocks: StoryBlock[] = [
+    line(['c-narrator'], 'Il pleut.'),
+    { type: 'transition', text: 'Plus tard' },
+    line(['c-alice'], 'Tu as entendu ?'),
+  ]
+
+  function current(wrapper: ReturnType<typeof mountScript>) {
+    return wrapper.findAll('[aria-current="step"]')
+  }
+
+  it('highlights the current line only', () => {
+    const wrapper = mountScript(blocks, at(2))
+
+    const lines = wrapper.findAll('[data-test="line"]')
+    expect(lines[1]!.classes()).toContain('current')
+    expect(lines[0]!.classes()).not.toContain('current')
+    expect(current(wrapper)).toHaveLength(1)
+    expect(current(wrapper)[0]!.text()).toContain('Tu as entendu ?')
+  })
+
+  it('moves the highlight and brings the new line on screen when the position changes', async () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    try {
+      const wrapper = mountScript(blocks, at(0))
+      await wrapper.setProps({ state: at(2) })
+      await wrapper.vm.$nextTick()
+
+      expect(current(wrapper)[0]!.text()).toContain('Tu as entendu ?')
+      expect(scrolled.at(-1)).toBe(current(wrapper)[0]!.element)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it('highlights no line but the end mark at the end of the story', () => {
+    const wrapper = mountScript(blocks, at(blocks.length))
+
+    expect(wrapper.findAll('.line.current')).toHaveLength(0)
+    expect(wrapper.find('[data-test="the-end"]').attributes('aria-current')).toBe('step')
+  })
+
+  it('lets the creator click a line to move the reading there', async () => {
+    const wrapper = mountScript(blocks, at(0), true)
+
+    await wrapper.findAll('[data-test="line"]')[1]!.trigger('click')
+    // The current line is not a command.
+    await wrapper.findAll('[data-test="line"]')[0]!.trigger('click')
+
+    expect(wrapper.emitted('select')).toEqual([[2]])
+  })
+
+  it('ignores clicks of the other players', async () => {
+    const wrapper = mountScript(blocks, at(0))
+
+    await wrapper.findAll('[data-test="line"]')[1]!.trigger('click')
+
+    expect(wrapper.emitted('select')).toBeUndefined()
+    expect(wrapper.find('.selectable').exists()).toBe(false)
   })
 })

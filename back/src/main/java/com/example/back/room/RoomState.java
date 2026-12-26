@@ -12,13 +12,17 @@ import java.util.UUID;
  *
  * @param version {@link Room#getStateVersion()}: a client drops a state older than the one it
  *     displays. Presence changes are not saved, so they are sent with an unchanged version.
+ * @param position reading position (US-09): index of the current block in the story content, a line
+ *     once the reading has started, or the number of blocks at the end of the story. Who reads is
+ *     derived by the front from this block and the attribution: nothing else is sent.
  */
 public record RoomState(
         long version,
         RoomStatus status,
         int playerCount,
         List<PlayerState> players,
-        List<CharacterState> characters) {
+        List<CharacterState> characters,
+        int position) {
 
     /**
      * @param id participant id, used to target a player; neither a user id nor a guest id
@@ -59,7 +63,8 @@ public record RoomState(
                 room.getStatus(),
                 room.getPlayerCount(),
                 players,
-                characters);
+                characters,
+                room.getReadingPosition());
     }
 
     private static CharacterState character(StoryCharacter c, UUID playerId) {

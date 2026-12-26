@@ -68,6 +68,12 @@ public class RoomController {
     public record AssignRequest(UUID participantId) {}
 
     /**
+     * @param expected the position the caller displays, so that a double click moves only once
+     * @param position the target: a line of the story, or the number of blocks for the end
+     */
+    public record PositionRequest(Integer expected, Integer position) {}
+
+    /**
      * @param participant the caller's participation
      */
     public record JoinResponse(
@@ -137,6 +143,19 @@ public class RoomController {
     @PostMapping("/{code}/start")
     public RoomState start(@PathVariable String code, @AuthenticationPrincipal Jwt jwt) {
         return boardService.start(normalize(code), Player.from(jwt));
+    }
+
+    /**
+     * Moves the reading (next, previous or a given line); reserved to the creator. Returns the new
+     * state; 409 POSITION_CONFLICT when the caller's position is out of date.
+     */
+    @PutMapping("/{code}/position")
+    public RoomState moveReading(
+            @PathVariable String code,
+            @RequestBody PositionRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return boardService.moveReading(
+                normalize(code), request.expected(), request.position(), Player.from(jwt));
     }
 
     private static String normalize(String code) {

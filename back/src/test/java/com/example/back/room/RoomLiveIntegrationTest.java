@@ -34,6 +34,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.converter.SimpleMessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -69,6 +70,8 @@ class RoomLiveIntegrationTest {
     @Autowired private MutableClock clock;
 
     @Autowired private SimpUserRegistry userRegistry;
+
+    @Autowired private JdbcTemplate jdbc;
 
     private final WebSocketStompClient stomp =
             new WebSocketStompClient(new StandardWebSocketClient());
@@ -215,6 +218,62 @@ class RoomLiveIntegrationTest {
         assertThat((String) JsonPath.read(event, "$.state.status")).isEqualTo("PLAYING");
         assertThat((String) JsonPath.read(event, "$.state.characters[0].playerId"))
                 .isEqualTo(creatorId);
+    }
+
+    @Test
+    void readingPositionIsPushedWithinASecond() throws Exception {
+        String code = room(2);
+        Cookie guest = guest();
+        join(code, PASSWORD, guest);
+        String board = board(code, guest);
+        String narrator = JsonPath.read(board, "$.state.characters[0].id");
+        String storyId =
+                JsonPath.read(
+                        mvc.perform(get("/api/rooms/" + code).cookie(creator))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString(),
+                        "$.story.id");
+        String line =
+                "{\"type\":\"line\",\"characterIds\":[\""
+                        + narrator
+                        + "\"],\"paragraphs\":[\"Bonjour\"]}";
+        jdbc.update(
+                "INSERT INTO story_contents (story_id, blocks) VALUES (?::uuid, ?::jsonb)",
+                storyId,
+                "[" + line + "," + line + "]");
+        mvc.perform(post("/api/rooms/" + code + "/start").cookie(creator))
+                .andExpect(status().isOk());
+        Live live = connect(guest);
+        BlockingQueue<String> events = subscribed(live, RoomBroadcaster.topic(code));
+        long version = version(code, guest);
+
+        long sent = System.nanoTime();
+        mvc.perform(
+                        put("/api/rooms/" + code + "/position")
+                                .cookie(creator)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"expected\":0,\"position\":1}"))
+                .andExpect(status().isOk());
+
+        String event = awaitState(events, e -> stateVersion(e) > version);
+        assertThat(Duration.ofNanos(System.nanoTime() - sent)).isLessThan(Duration.ofSeconds(1));
+        assertThat(JsonPath.<Integer>read(event, "$.state.position")).isEqualTo(1);
+
+        // Refused or repeated moves are not pushed.
+        mvc.perform(
+                        put("/api/rooms/" + code + "/position")
+                                .cookie(guest)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"expected\":1,\"position\":0}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        put("/api/rooms/" + code + "/position")
+                                .cookie(creator)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"expected\":0,\"position\":1}"))
+                .andExpect(status().isOk());
+        assertNoChange(events, version + 1);
     }
 
     @Test
