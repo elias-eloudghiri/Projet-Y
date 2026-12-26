@@ -6,7 +6,7 @@ import type { StoryBlock } from '@/api/stories'
 const blocks: StoryBlock[] = [
   { type: 'transition', text: 'Ailleurs' },
   { type: 'line', characterIds: ['c-a'], paragraphs: ['Un'] },
-  { type: 'image', key: 'k', width: 1, height: 1 },
+  { type: 'image', width: 1, height: 1 },
   { type: 'line', characterIds: ['c-b'], paragraphs: ['Deux'] },
   { type: 'transition', text: 'Plus tard' },
 ]

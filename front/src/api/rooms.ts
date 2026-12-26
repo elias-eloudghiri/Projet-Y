@@ -98,6 +98,14 @@ export const roomsApi = {
   /** Text of the room's story, without colours; 404 for non-participants. */
   content: (code: string) =>
     request<StoryContent>('GET', `/api/rooms/${encodeURIComponent(code)}/content`),
+  /**
+   * Address of an image of the room's story, for an `<img>` (US-10), not a request: the bucket is
+   * private, the API reads the image for participants (404 for the others).
+   *
+   * @param number from 1, in the order of the images in the content (`reading/images.ts`)
+   */
+  imageUrl: (code: string, number: number) =>
+    `/api/rooms/${encodeURIComponent(code)}/images/${number}`,
   /** Creator only. Returns the new state, also pushed to every player. */
   assign: (code: string, characterId: string, participantId: string) =>
     request<RoomState>(

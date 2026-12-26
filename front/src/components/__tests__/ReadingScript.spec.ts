@@ -44,7 +44,7 @@ function line(characterIds: string[], ...paragraphs: string[]): StoryBlock {
 }
 
 function mountScript(blocks: StoryBlock[], state = roomState(), selectable = false) {
-  return mount(ReadingScript, { props: { blocks, state, selectable } })
+  return mount(ReadingScript, { props: { code: 'ABCD1234', blocks, state, selectable } })
 }
 
 function at(position: number): RoomState {
@@ -164,20 +164,75 @@ describe('ReadingScript', () => {
     expect(wrapper.find('[data-test="speaker"]').text()).toBe('Alice')
   })
 
-  it('ignores image blocks without error', () => {
-    const wrapper = mountScript([
-      line(['c-alice'], 'Avant'),
-      { type: 'image', key: 'stories/x/images/1.jpg', width: 40, height: 30 },
-      line(['c-yann'], 'Après'),
-    ])
-
-    expect(wrapper.findAll('[data-test="line"]')).toHaveLength(2)
-    expect(wrapper.find('img').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('stories/x')
-  })
-
   it('says when the story has no text yet', () => {
     expect(mountScript([]).find('[data-test="script-empty"]').exists()).toBe(true)
+  })
+})
+
+describe('ReadingScript: images (US-10)', () => {
+  const blocks: StoryBlock[] = [
+    line(['c-alice'], 'Avant'),
+    { type: 'image', width: 40, height: 30 },
+    { type: 'transition', text: 'Plus tard' },
+    line(['c-yann'], 'Après'),
+    { type: 'image', width: 1200, height: 800 },
+  ]
+
+  it('shows each image at its place in the text, numbered as the API names it', () => {
+    const wrapper = mountScript(blocks)
+
+    const order = wrapper
+      .findAll('[data-test="line"], [data-test="image"], [data-test="transition"]')
+      .map((b) => b.attributes('data-test'))
+    expect(order).toEqual(['line', 'image', 'transition', 'line', 'image'])
+    const pictures = wrapper.findAll('[data-test="image-picture"]')
+    expect(pictures.map((p) => p.attributes('src'))).toEqual([
+      '/api/rooms/ABCD1234/images/1',
+      '/api/rooms/ABCD1234/images/2',
+    ])
+    expect(pictures.map((p) => p.attributes('alt'))).toEqual([
+      'Illustration 1 sur 2',
+      'Illustration 2 sur 2',
+    ])
+    expect(pictures[1]!.attributes('width')).toBe('1200')
+    expect(pictures[1]!.attributes('height')).toBe('800')
+  })
+
+  it('never makes an image the current line', () => {
+    const wrapper = mountScript(blocks, at(1))
+
+    expect(wrapper.find('[aria-current="step"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="image"]').classes()).not.toContain('current')
+  })
+
+  it('asks to show an image in full screen, for any player', async () => {
+    const wrapper = mountScript(blocks)
+
+    const button = wrapper.findAll('[data-test="image-open"]')[1]!
+    await button.trigger('click')
+
+    expect(wrapper.emitted('openImage')).toEqual([
+      [
+        {
+          src: '/api/rooms/ABCD1234/images/2',
+          alt: 'Illustration 2 sur 2',
+          width: 1200,
+          height: 800,
+        },
+        button.element,
+      ],
+    ])
+    // Not a command of the reading, even for the creator.
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
+
+  it('does not move the reading when the creator clicks an image', async () => {
+    const wrapper = mountScript(blocks, at(0), true)
+
+    await wrapper.find('[data-test="image-open"]').trigger('click')
+
+    expect(wrapper.emitted('select')).toBeUndefined()
+    expect(wrapper.emitted('openImage')).toHaveLength(1)
   })
 })
 

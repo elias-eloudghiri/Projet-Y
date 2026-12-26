@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { roomsApi, type Room } from '@/api/rooms'
 import type { StoryBlock } from '@/api/stories'
 import { ApiError } from '@/api/http'
 import { useRoomState } from '@/composables/useRoomState'
+import type { ViewedImage } from '@/reading/images'
 import { isEveryone, isLine, readersOf } from '@/reading/readers'
 import AssignmentPanel from '@/components/AssignmentPanel.vue'
+import ImageViewer from '@/components/ImageViewer.vue'
 import PlayerName from '@/components/PlayerName.vue'
 import ReaderIndicator from '@/components/ReaderIndicator.vue'
 import ReadingControls from '@/components/ReadingControls.vue'
@@ -20,6 +22,10 @@ import ReadingScript from '@/components/ReadingScript.vue'
  *
  * US-09: the indicator at the top shows who reads the current line, the same for everyone; the
  * creator moves the reading with the controls at the bottom, the keyboard or a click on a line.
+ *
+ * US-10: every player may show an image in full screen, for himself only (nothing is sent). While it
+ * is open, the creator's reading shortcuts do nothing: a key meant for the image never moves the
+ * reading by surprise.
  */
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +36,8 @@ const { meId, state, isCreator, moveError, readingBusy, readingError } = live
 const room = ref<Room | null>(null)
 const error = ref<string | null>(null)
 const panelOpen = ref(false)
+/** Image shown in full screen for this player only, and the image of the text that opened it. */
+const viewed = shallowRef<{ image: ViewedImage; trigger: HTMLElement } | null>(null)
 /** Content of the story, analysed from its PDF at import (docs/convention-pdf.md). */
 const blocks = ref<StoryBlock[]>([])
 let stopFollowing: (() => void) | null = null
@@ -113,10 +121,12 @@ onUnmounted(() => stopFollowing?.())
       </ul>
       <ReadingScript
         class="reading"
+        :code="code"
         :blocks="blocks"
         :state="state"
         :selectable="isCreator && !readingBusy"
         @select="(position) => live.moveReading(position)"
+        @open-image="(image, trigger) => (viewed = { image, trigger })"
       />
       <div v-if="isCreator && hasText" class="commands">
         <p v-if="readingError" class="alert alert-error" role="alert" data-test="reading-error">
@@ -126,7 +136,7 @@ onUnmounted(() => stopFollowing?.())
           :blocks="blocks"
           :position="state.position"
           :busy="readingBusy"
-          :keyboard="!panelOpen"
+          :keyboard="!panelOpen && !viewed"
           @move="(position) => live.moveReading(position)"
         />
       </div>
@@ -138,6 +148,11 @@ onUnmounted(() => stopFollowing?.())
         :error="moveError"
         @close="panelOpen = false"
         @move="(characterId, playerId) => live.move(characterId, playerId)"
+      />
+      <ImageViewer
+        :image="viewed?.image ?? null"
+        :return-focus="viewed?.trigger"
+        @close="viewed = null"
       />
     </template>
   </section>

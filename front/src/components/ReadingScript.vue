@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import type { RoomState } from '@/api/rooms'
-import type { StoryBlock, StoryLine } from '@/api/stories'
+import { roomsApi, type RoomState } from '@/api/rooms'
+import type { StoryBlock, StoryImage, StoryLine } from '@/api/stories'
+import { imageAlt, imageNumbers, type ViewedImage } from '@/reading/images'
+import ScriptImage from '@/components/ScriptImage.vue'
 
 /**
  * Text of the story as every player reads it. Only the name of each character is coloured, in the
@@ -10,15 +12,24 @@ import type { StoryBlock, StoryLine } from '@/api/stories'
  *
  * The current line (`state.position`, US-09) is highlighted and brought on screen for everyone; at
  * the end of the story, the end mark is. The creator may click a line to move the reading there.
+ *
+ * Images (US-10) stand at their place, the same for everyone; any player may ask to see one in full
+ * screen, for himself only: the parent shows it.
  */
 const props = defineProps<{
+  /** Code of the room, for the address of the images. */
+  code: string
   blocks: StoryBlock[]
   state: RoomState
   /** The creator: a click on a line moves the reading there. */
   selectable?: boolean
 }>()
 
-const emit = defineEmits<{ select: [position: number] }>()
+const emit = defineEmits<{
+  select: [position: number]
+  /** A player asks to see an image in full screen; `trigger` gets the focus back on closing. */
+  openImage: [image: ViewedImage, trigger: HTMLElement]
+}>()
 
 const root = ref<HTMLElement | null>(null)
 const finished = computed(
@@ -71,6 +82,20 @@ function speakers(line: StoryLine): Speaker[] {
   return line.characterIds.flatMap((id) => cast.value.get(id) ?? [])
 }
 
+const numbers = computed(() => imageNumbers(props.blocks))
+const imageCount = computed(() => numbers.value.filter((n) => n > 0).length)
+
+/** The image of a block, with its address and its text alternative. */
+function image(block: StoryImage, index: number): ViewedImage {
+  const number = numbers.value[index] ?? 0
+  return {
+    src: roomsApi.imageUrl(props.code, number),
+    alt: imageAlt(number, imageCount.value),
+    width: block.width,
+    height: block.height,
+  }
+}
+
 /** « Alice », « Alice et Yann », « Alice, Yann et Rouge ». */
 function separator(index: number, count: number): string {
   return index === count - 1 ? ' et ' : ', '
@@ -87,7 +112,11 @@ function separator(index: number, count: number): string {
       <p v-if="block.type === 'transition'" class="transition" data-test="transition">
         {{ block.text }}
       </p>
-      <!-- Images are displayed by US-10. -->
+      <ScriptImage
+        v-else-if="block.type === 'image'"
+        v-bind="image(block, index)"
+        @open="(trigger) => emit('openImage', image(block, index), trigger)"
+      />
       <div
         v-else-if="block.type === 'line'"
         class="line"

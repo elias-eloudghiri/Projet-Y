@@ -108,7 +108,7 @@ describe('readersOf', () => {
 
   it('has nobody read a transition, an image or the end', () => {
     expect(pseudos({ type: 'transition', text: 'Plus tard' })).toEqual([])
-    expect(pseudos({ type: 'image', key: 'k', width: 1, height: 1 })).toEqual([])
+    expect(pseudos({ type: 'image', width: 1, height: 1 })).toEqual([])
     expect(pseudos(undefined)).toEqual([])
   })
 
@@ -121,7 +121,7 @@ describe('reading positions', () => {
   const blocks: StoryBlock[] = [
     { type: 'transition', text: 'Ailleurs' },
     line(['c-narrator']),
-    { type: 'image', key: 'k', width: 1, height: 1 },
+    { type: 'image', width: 1, height: 1 },
     { type: 'transition', text: 'Plus tard' },
     line(['c-mike']),
     { type: 'transition', text: 'Fin du chapitre' },

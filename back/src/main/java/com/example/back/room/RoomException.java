@@ -96,6 +96,12 @@ public class RoomException extends RuntimeException {
                 "La lecture a déjà avancé : la position affichée n'était plus à jour.");
     }
 
+    /** An image number outside the room's story, or an image missing from the bucket. */
+    static RoomException imageNotFound() {
+        return new RoomException(
+                HttpStatus.NOT_FOUND, "IMAGE_NOT_FOUND", "Cette image est introuvable.");
+    }
+
     static RoomException tooManyAttempts(Duration retryAfter) {
         // Rounded up: retrying after the announced delay must succeed.
         long seconds = Math.max(1, (retryAfter.toMillis() + 999) / 1000);

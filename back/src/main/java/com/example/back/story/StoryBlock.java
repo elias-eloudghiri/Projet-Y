@@ -46,9 +46,11 @@ public sealed interface StoryBlock {
     /**
      * An image of the story, at its place in the text.
      *
-     * @param key object key of the image in the bucket
+     * @param key object key of the image in the bucket; left out of the content sent to the
+     *     players, who get the image by its number (GET /api/rooms/{code}/images/{number})
      * @param width width in pixels
      * @param height height in pixels
      */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     record Image(String key, int width, int height) implements StoryBlock {}
 }

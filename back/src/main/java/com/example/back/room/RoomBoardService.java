@@ -52,6 +52,28 @@ public class RoomBoardService {
     }
 
     /**
+     * Object key of an image of the room's story, reserved to participants (404 otherwise, like
+     * {@link #content}). The client names the image by its number, never by its key: only the
+     * images of the room's own story can be read.
+     *
+     * @param number from 1, in the order of the images in the content
+     */
+    @Transactional(readOnly = true)
+    public String imageKey(String code, int number, Player player) {
+        Room room = repository.findByCode(code).orElseThrow(RoomException::notFound);
+        room.findParticipant(player.subject(), player.guest()).orElseThrow(RoomException::notFound);
+        List<StoryBlock.Image> images =
+                blocks(room).stream()
+                        .filter(StoryBlock.Image.class::isInstance)
+                        .map(StoryBlock.Image.class::cast)
+                        .toList();
+        if (number < 1 || number > images.size()) {
+            throw RoomException.imageNotFound();
+        }
+        return images.get(number - 1).key();
+    }
+
+    /**
      * Gives a character to a player of the room. Reserved to the creator; does not depend on the
      * room status, so that it can also be used during the reading. Giving a character to its
      * current player changes nothing and is not broadcast.

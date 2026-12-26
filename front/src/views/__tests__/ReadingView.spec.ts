@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { RoomState } from '@/api/rooms'
 import type { RoomLiveHandlers } from '@/api/realtime'
 import type { StoryBlock } from '@/api/stories'
+import { polyfillDialog } from '@/components/__tests__/dialog'
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -11,6 +12,7 @@ const api = vi.hoisted(() => ({
   content: vi.fn(),
   assign: vi.fn(),
   moveReading: vi.fn(),
+  imageUrl: (code: string, number: number) => `/api/rooms/${code}/images/${number}`,
 }))
 const live = vi.hoisted(() => ({ handlers: null as RoomLiveHandlers | null }))
 
@@ -58,7 +60,7 @@ const state: RoomState = {
 const blocks: StoryBlock[] = [
   { type: 'line', characterIds: ['c-alice'], paragraphs: ['Wow, elle fonctionne !'] },
   { type: 'transition', text: 'Plus tard' },
-  { type: 'image', key: 'stories/x/images/1.jpg', width: 40, height: 30 },
+  { type: 'image', width: 40, height: 30 },
   {
     type: 'line',
     characterIds: ['c-narrator', 'c-alice'],
@@ -66,6 +68,15 @@ const blocks: StoryBlock[] = [
     paragraphs: ['Ensemble !'],
   },
 ]
+
+/** Unmounted after each test: the creator's shortcuts listen on the window. */
+const mounted: VueWrapper[] = []
+
+beforeAll(polyfillDialog)
+
+afterEach(() => {
+  mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+})
 
 async function mountView() {
   const router = createRouter({
@@ -78,7 +89,8 @@ async function mountView() {
   })
   await router.push('/room/abcd1234/reading')
   await router.isReady()
-  const wrapper = mount(ReadingView, { global: { plugins: [router] } })
+  const wrapper = mount(ReadingView, { global: { plugins: [router] }, attachTo: document.body })
+  mounted.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -222,5 +234,136 @@ describe('ReadingView: who reads (US-09)', () => {
 
     expect(wrapper.find('[data-test="reader-end"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="the-end"]').exists()).toBe(true)
+  })
+})
+
+describe('ReadingView: images in full screen (US-10)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.get.mockResolvedValue({
+      code: 'ABCD1234',
+      shareUrl: 'http://localhost/room/ABCD1234',
+      story: { id: 's-1', title: 'RED MOON', maxPlayers: 4 },
+      playerCount: 2,
+      status: 'PLAYING',
+      participants: [],
+    })
+    api.board.mockResolvedValue({ meId: 'p-guest', state })
+    api.content.mockResolvedValue({ blocks })
+  })
+
+  function viewer(wrapper: Awaited<ReturnType<typeof mountView>>) {
+    return wrapper.find('[data-test="image-viewer"]').element as HTMLDialogElement
+  }
+
+  function press(key: string, target: EventTarget = document.body) {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  }
+
+  function calls() {
+    return [api.get, api.board, api.content, api.assign, api.moveReading].map(
+      (f) => f.mock.calls.length,
+    )
+  }
+
+  it('shows the image of the text at its place', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.find('[data-test="image-picture"]').attributes('src')).toBe(
+      '/api/rooms/ABCD1234/images/1',
+    )
+    expect(viewer(wrapper).open).toBe(false)
+  })
+
+  it('lets a guest open an image for himself only: nothing is sent', async () => {
+    const wrapper = await mountView()
+    const before = calls()
+
+    await wrapper.find('[data-test="image-open"]').trigger('click')
+
+    expect(viewer(wrapper).open).toBe(true)
+    expect(wrapper.find('[data-test="viewer-image"]').attributes('src')).toBe(
+      '/api/rooms/ABCD1234/images/1',
+    )
+    // A layer of this page: no request, so nothing reaches the other players.
+    expect(calls()).toEqual(before)
+
+    await wrapper.find('[data-test="viewer-close"]').trigger('click')
+
+    expect(viewer(wrapper).open).toBe(false)
+    expect(calls()).toEqual(before)
+  })
+
+  it('closes with Échap or a click outside the image, the focus back on the image', async () => {
+    const wrapper = await mountView()
+    const image = wrapper.find('[data-test="image-open"]')
+
+    await image.trigger('click')
+    // The layer has the focus: the keys go to it.
+    expect(document.activeElement).toBe(viewer(wrapper))
+    press('Escape', viewer(wrapper))
+    await flushPromises()
+
+    expect(viewer(wrapper).open).toBe(false)
+    expect(document.activeElement).toBe(image.element)
+
+    await image.trigger('click')
+    expect(viewer(wrapper).open).toBe(true)
+    await wrapper.find('[data-test="image-viewer"]').trigger('click')
+
+    expect(viewer(wrapper).open).toBe(false)
+    expect(document.activeElement).toBe(image.element)
+  })
+
+  it('gives the focus back to the image after the close button', async () => {
+    const wrapper = await mountView()
+    const image = wrapper.find('[data-test="image-open"]')
+    ;(image.element as HTMLElement).focus()
+
+    await image.trigger('click')
+    await wrapper.find('[data-test="viewer-close"]').trigger('click')
+
+    expect(document.activeElement).toBe(image.element)
+  })
+
+  it('neutralises the reading shortcuts of the creator while an image is open', async () => {
+    api.board.mockResolvedValue({ meId: 'p-creator', state })
+    api.moveReading.mockResolvedValue({ ...state, version: 4, position: 3 })
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-test="image-open"]').trigger('click')
+    const close = wrapper.find('[data-test="viewer-close"]').element
+    // On the layer, which has the focus, on its close button, or on the page.
+    for (const target of [viewer(wrapper), close, document.body]) {
+      for (const key of ['ArrowRight', ' ', 'ArrowLeft']) {
+        press(key, target)
+      }
+    }
+    await flushPromises()
+
+    expect(api.moveReading).not.toHaveBeenCalled()
+    expect(viewer(wrapper).open).toBe(true)
+
+    // Échap only closes the image; the shortcuts work again afterwards.
+    press('Escape', viewer(wrapper))
+    await flushPromises()
+    expect(api.moveReading).not.toHaveBeenCalled()
+    press('ArrowRight')
+    await flushPromises()
+
+    expect(api.moveReading).toHaveBeenCalledWith('ABCD1234', 0, 3)
+  })
+
+  it('keeps Espace and Entrée on a focused image for the image, not for the reading', async () => {
+    api.board.mockResolvedValue({ meId: 'p-creator', state })
+    const wrapper = await mountView()
+    const image = wrapper.find('[data-test="image-open"]').element as HTMLElement
+    image.focus()
+
+    press(' ', image)
+    press('Enter', image)
+    await flushPromises()
+
+    expect(api.moveReading).not.toHaveBeenCalled()
   })
 })

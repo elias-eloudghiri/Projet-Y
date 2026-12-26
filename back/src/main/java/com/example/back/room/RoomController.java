@@ -2,14 +2,23 @@ package com.example.back.room;
 
 import com.example.back.config.RoomProperties;
 import com.example.back.room.RoomService.Player;
+import com.example.back.storage.ObjectStorage;
+import com.example.back.storage.ObjectStorage.StoredObject;
 import com.example.back.story.StoryBlock;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 /**
  * Rooms, identified by their public code. Creation is reserved to accounts (see SecurityConfig);
@@ -30,8 +40,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class RoomController {
 
+    /** Images of a story never change once imported. */
+    static final CacheControl IMAGE_CACHE =
+            CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable();
+
     private final RoomService roomService;
     private final RoomBoardService boardService;
+    private final ObjectStorage storage;
     private final RoomProperties properties;
 
     public record StorySummary(UUID id, String title, int maxPlayers) {}
@@ -121,11 +136,50 @@ public class RoomController {
         return boardService.get(normalize(code), Player.from(jwt));
     }
 
-    /** Text of the room's story, without colours; reserved to participants. */
+    /**
+     * Text of the room's story, without colours; reserved to participants. Images come without
+     * their object key: the front gets them by number from {@link #image}.
+     */
     @GetMapping("/{code}/content")
     public StoryContentResponse content(
             @PathVariable String code, @AuthenticationPrincipal Jwt jwt) {
-        return new StoryContentResponse(boardService.content(normalize(code), Player.from(jwt)));
+        return new StoryContentResponse(
+                boardService.content(normalize(code), Player.from(jwt)).stream()
+                        .map(RoomController::withoutKey)
+                        .toList());
+    }
+
+    /**
+     * Image of the room's story (US-10), read from the private bucket; reserved to participants,
+     * 404 otherwise or for an image that does not exist.
+     *
+     * <p>A story is never modified once imported: the browser may keep the image for a year. {@code
+     * private}, because the answer depends on the caller: no shared cache may keep it.
+     *
+     * @param number from 1, in the order of the images in the content
+     */
+    @GetMapping("/{code}/images/{number}")
+    public void image(
+            @PathVariable String code,
+            @PathVariable int number,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletResponse response)
+            throws IOException {
+        String key = boardService.imageKey(normalize(code), number, Player.from(jwt));
+        // Never anything but an image, even if the content pointed elsewhere.
+        MediaType type = imageType(key).orElseThrow(RoomException::imageNotFound);
+        // Written by hand rather than returned, so that the S3 stream is closed whatever happens.
+        try (StoredObject image = storage.open(key).orElseThrow(RoomException::imageNotFound)) {
+            response.setContentType(type.toString());
+            response.setContentLengthLong(image.size());
+            response.setHeader(HttpHeaders.CACHE_CONTROL, IMAGE_CACHE.getHeaderValue());
+            image.content().transferTo(response.getOutputStream());
+        } catch (IOException e) {
+            // A player who leaves the page stops the download: not an error of the server.
+            if (!DisconnectedClientHelper.isClientDisconnectedException(e)) {
+                throw e;
+            }
+        }
     }
 
     /** Gives a character to a player; reserved to the creator. Returns the new state. */
@@ -160,6 +214,21 @@ public class RoomController {
 
     private static String normalize(String code) {
         return code.toUpperCase(Locale.ROOT);
+    }
+
+    private static StoryBlock withoutKey(StoryBlock block) {
+        return block instanceof StoryBlock.Image image
+                ? new StoryBlock.Image(null, image.width(), image.height())
+                : block;
+    }
+
+    /** From the extension given at import (StoryService): JPEG or PNG, nothing else. */
+    private static Optional<MediaType> imageType(String key) {
+        String name = key.toLowerCase(Locale.ROOT);
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) {
+            return Optional.of(MediaType.IMAGE_JPEG);
+        }
+        return name.endsWith(".png") ? Optional.of(MediaType.IMAGE_PNG) : Optional.empty();
     }
 
     private RoomResponse toResponse(Room room, Player player) {

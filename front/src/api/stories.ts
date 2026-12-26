@@ -103,11 +103,12 @@ export interface StoryTransition {
   text: string
 }
 
-/** An image of the story, at its place in the text (displayed by US-10). */
+/**
+ * An image of the story, at its place in the text (US-10). Comes without its address: it is read
+ * by number (`roomsApi.imageUrl`).
+ */
 export interface StoryImage {
   type: 'image'
-  /** Object key of the image in the bucket. */
-  key: string
   /** Size in pixels. */
   width: number
   height: number

@@ -206,7 +206,11 @@ class RoomBoardIntegrationTest {
                     .andExpect(jsonPath("$.blocks[0].label").doesNotExist())
                     .andExpect(jsonPath("$.blocks[0].paragraphs[0]").value("Il était une fois"))
                     .andExpect(jsonPath("$.blocks[1].text").value("Plus tard"))
-                    .andExpect(jsonPath("$.blocks[2].key").value("stories/x/images/1.jpg"));
+                    .andExpect(jsonPath("$.blocks[2].type").value("image"))
+                    .andExpect(jsonPath("$.blocks[2].width").value(40))
+                    .andExpect(jsonPath("$.blocks[2].height").value(30))
+                    // US-10: images are fetched by number, the bucket's keys stay hidden.
+                    .andExpect(jsonPath("$.blocks[2].key").doesNotExist());
         }
         mvc.perform(get("/api/rooms/" + code + "/content").cookie(guest()))
                 .andExpect(status().isNotFound())
